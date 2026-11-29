@@ -32,7 +32,29 @@ function attemptComparison(history) {
     '<p class="muted">Newest first. The model skips games with fewer than 15 attempts and needs at least three qualifying games for a projection.</p>' +
     table(['Actual last 5 games', 'Model’s last 5 qualifying games'], rows);
 }
-function player(p) {
+function readiness(p, game) {
+  const status = p.injury?.status;
+  const report = status
+    ? '<p><strong>'+esc(status)+'</strong> · '+esc(time(p.injury.date))+'<br>'+
+      esc(p.injury.shortComment||'Status update available.')+
+      ' <a href="https://www.espn.com/nfl/injuries">ESPN injury report</a></p>'
+    : '<p class="muted">No player-specific status update in the injury feed.</p>';
+  const usage = p.snap_share != null
+    ? 'Last-five offensive snap share: '+pct(p.snap_share)+'. '
+    : '';
+  const targets = p.target_share != null
+    ? 'Season targets per team pass attempt: '+pct(p.target_share)+'.'
+    : '';
+  const seattleNote = game.id==='2026_12_SEA_SF' && p.name==='Jaxon Smith-Njigba'
+    ? '<p><strong>Quarterback and offensive line</strong> · '+esc(time('2026-11-27T23:04:00Z'))+
+      '<br>Seattle reported Sam Darnold was set to return. Right tackle Abraham Lucas and left guard Quenton Nelson were ruled out. '+
+      'This updates Seattle’s passing context. The report supplied no verified change to Smith-Njigba’s routes or targets. '+
+      '<a href="https://www.seahawks.com/news/week-12-injury-report-seahawks-at-49ers">Official Seahawks report</a></p>'
+    : '';
+  return '<details><summary>Game-Day Readiness</summary>'+report+seattleNote+
+    (usage||targets?'<p class="muted">'+esc(usage+targets)+'</p>':'')+'</details>';
+}
+function player(p, game) {
   const keys=Object.keys(p.markets);
   const pRows=keys.map(key=>{
     const m=p.markets[key], h=m.history;
@@ -41,6 +63,7 @@ function player(p) {
   const notes=[p.pos==='QB' ? 'Projected starter' : 'Depth rank '+p.depth_rank,p.injury.status,p.injury.shortComment,p.roster_week && 'Roster week '+p.roster_week,p.snap_share!=null && 'Last-five offensive snap share '+pct(p.snap_share),p.target_share!=null && 'Targets per team pass attempt '+pct(p.target_share)].filter(Boolean);
   const logRows=[...p.history].reverse().map(r=>[r.date,r.team,r.opponent,...keys.map(k=>r[k])]);
   return '<details class="player"><summary>'+esc(p.name)+' · '+esc(p.team)+' '+esc(p.pos)+'</summary><p class="muted">'+notes.map(esc).join(' · ')+'</p>'+
+    readiness(p,game)+
     (p.pos==='QB' ? attemptComparison(p.history) : '')+
     table(['Market','Projection','Model','Season (n)','Last 3 (n)','Last 5 (n)','Last 10 (n)','Median','SD','Home (n)','Away (n)','vs. opponent (n)'],pRows)+
     '<details><summary>Game logs</summary>'+table(['Date','Team','Opponent',...keys.map(k=>labels[k])],logRows)+'</details>'+
@@ -58,7 +81,7 @@ function matchup(g) {
   return '<article class="card"><h2 class="match">'+teamLogo(g.away)+' <span>at</span> '+teamLogo(g.home)+'</h2><p class="muted">'+esc(time(g.kickoff))+' · '+esc(g.stadium||'Venue unavailable')+' · '+esc(g.roof||'Roof status unavailable')+(g.score[0]?' · Final '+esc(g.score.join('–')):'')+'</p>'+
     (quarterbacks.length?'<p><strong>Projected QBs</strong> '+quarterbacks.map(esc).join(' / ')+'</p>':'')+
     (injuries?'<details><summary>Defense, coaching and availability</summary>'+injuries+'</details>':'')+
-    (players.length?'<h3>Player projections</h3>'+players.map(player).join(''):'<p class="muted">Pregame board unavailable for this game. Check the receipt archive for saved forecasts.</p>')+'</article>';
+    (players.length?'<h3>Player projections</h3>'+players.map(p=>player(p,g)).join(''):'<p class="muted">Pregame board unavailable for this game. Check the receipt archive for saved forecasts.</p>')+'</article>';
 }
 const directionHeaders = ['Too high: count / avg miss','Too low: count / avg miss','Exact','Avg signed error'];
 function directionCells(result) {
