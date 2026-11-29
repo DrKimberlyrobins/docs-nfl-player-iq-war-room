@@ -498,14 +498,23 @@ def main():
                 saved.append(dict(id=p["id"], player=p["name"], position=p["pos"], team=p["team"], market=key,
                                   projection=market["projection"], baseline=market["baseline"], method=market["method"],
                                   opportunity=p["markets"][driver]["projection"] if driver else None,
+                                  recent_values=[entry[key] for entry in p['history'][-10:]],
                                   line=line, offer=offer, direction=direction, probability=None))
         if saved:
             dump(receipt_path, dict(game=game_id, date=game["date"], kickoff=game["kickoff"], capture=captured.isoformat(), edition=edition,
                                      matchup=f'{names[0]} at {names[1]}', rows=saved, version=VERSION, sources=metadata), immutable=True)
     receipts = [json.loads(path.read_text()) for path in sorted(ARCHIVE.glob("*.json"))]
+    receipt_history = {}
+    for receipt in receipts:
+        for row in receipt["rows"]:
+            if "recent_values" not in row:
+                key = row["market"]
+                receipt_history[f'{receipt["game"]}:{row["id"]}:{key}'] = [
+                    game[key] for game in history[row["id"]] if game["start"] < receipt["kickoff"]
+                ][-10:]
     results, tracker = grade(receipts, stats)
     dump(DATA / "board.json", dict(generated=now().isoformat(), sources=metadata, games=board, metrics=metrics,
-                                   holdout_week=holdout_week, receipts=receipts, results=results, tracker=tracker,
+                                   holdout_week=holdout_week, receipts=receipts, receipt_history=receipt_history, results=results, tracker=tracker,
                                    latest_stat_date=max((r["date"] for r in stats), default=None),
                                    kambi=f"{BOOK} · {sum(m.get('offer') is not None for g in board for p in g['players'] for m in p['markets'].values())} matched pregame player lines"))
     print(f"{len(stats)} player games, {len(board)} schedule games, {len(receipts)} archived games")
