@@ -165,6 +165,14 @@ def project(history, key, offense, defense, totals):
     return {"season": base, "recent5": recent, "opportunity": opportunity}
 
 
+def directional_errors(errors):
+    high = [error for error in errors if error > 1e-9]
+    low = [-error for error in errors if error < -1e-9]
+    return dict(high_n=len(high), low_n=len(low), exact_n=len(errors)-len(high)-len(low),
+                high_avg=rounded(mean(high)), low_avg=rounded(mean(low)),
+                bias=rounded(mean(errors)))
+
+
 def evaluate(stats, totals, schedule):
     players, selection, holdout = defaultdict(list), defaultdict(list), defaultdict(list)
     dates = sorted({row["date"] for row in stats})
@@ -186,19 +194,20 @@ def evaluate(stats, totals, schedule):
             for key in MARKETS[row["pos"]]:
                 prediction = project(hist, key, cached[team, False], cached[opp, True], totals)
                 target = holdout if int(schedule[row["game"]]["week"]) >= test_week else selection
-                target[key].append({method: abs(value - row[key]) for method, value in prediction.items()})
+                target[key].append({method: value - row[key] for method, value in prediction.items()})
         for row in day:
             players[row["id"]].append(row)
     table = {}
     for key in sorted(set().union(*MARKETS.values())):
         train, test = selection[key], holdout[key]
-        errors = lambda sample: {m: rounded(mean([row[m] for row in sample])) for m in METHODS}
+        errors = lambda sample: {m: rounded(mean([abs(row[m]) for row in sample])) for m in METHODS}
         training, validation = errors(train), errors(test)
         method = min(METHODS, key=lambda m: training[m]) if len(train) >= 30 else "season"
         baseline = validation["season"]
         skill = 1 - validation[method] / baseline if baseline else None
         table[key] = dict(method=method, selection_n=len(train), holdout_n=len(test),
-                          selection_mae=training, holdout_mae=validation, skill=rounded(skill))
+                          selection_mae=training, holdout_mae=validation, skill=rounded(skill),
+                          holdout_direction={m: directional_errors([row[m] for row in test]) for m in METHODS})
     return table, players, test_week
 
 
