@@ -9,7 +9,7 @@ const time = value => new Intl.DateTimeFormat('en-US',{timeZone,month:'short',da
 const esc = value => String(value ?? '—').replace(/[&<>"']/g, x => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[x]);
 const pct = value => value == null ? '—' : (value * 100).toFixed(1) + '%';
 const pair = ([value,n]) => value == null ? '—' : value + ' (' + n + ')';
-const table = (headers,rows) => '<div class="tables"><table><thead><tr>' + headers.map(h=>'<th scope="col">'+esc(h)+'</th>').join('') + '</tr></thead><tbody>' + rows.map(row=>'<tr>'+row.map(cell => '<td>'+esc(cell)+'</td>').join('')+'</tr>').join('') + '</tbody></table></div>';
+const table = (headers,rows,highlight = []) => '<div class="tables"><table><thead><tr>' + headers.map(h=>'<th scope="col">'+esc(h)+'</th>').join('') + '</tr></thead><tbody>' + rows.map((row,index)=>'<tr'+(highlight[index]?' class="top"':'')+'>'+row.map(cell => '<td>'+esc(cell)+'</td>').join('')+'</tr>').join('') + '</tbody></table></div>';
 const teamLogo = team => '<img alt="" width="32" height="32" loading="lazy" src="https://a.espncdn.com/i/teamlogos/nfl/500/'+encodeURIComponent(({LA:'lar',JAX:'jax',WAS:'wsh'})[team] ?? team.toLowerCase())+'.png">'+esc(team);
 let board, view = 'today';
 function attemptComparison(history) {
@@ -67,15 +67,60 @@ function accuracy(){
   return '<h2>Historical walk-forward validation</h2><p class="note">Holdout starts at Week '+esc(board.holdout_week)+'. Sorted by mean absolute error improvement over the season-average baseline. Sample includes players with three prior recorded games who appeared in the test game. This is a conditional-on-appearance test.</p>'+table(['Market','Selected model','Selection n','Holdout n','Model MAE','Baseline MAE','Relative skill'],metrics)+
     '<h2>Graded pregame receipts</h2><p class="muted">Probabilities, calibration and verified Kambi line results are unavailable.</p>'+table(['Market','Graded projections','Wins','Losses','Pushes','Hit rate','Model MAE','Baseline MAE'],live);
 }
+function propKey(game, player, market) {
+  return [game, player, market].join(':');
+}
+function topProps(games, saved) {
+  const latest = new Map();
+  for (const receipt of saved) {
+    if (!latest.has(receipt.game) || receipt.capture > latest.get(receipt.game).capture) {
+      latest.set(receipt.game, receipt);
+    }
+  }
+  const entries = [...latest.values()].flatMap(r =>
+    r.rows.map(row => ({...row, game: r.game, matchup: r.matchup, kickoff: r.kickoff, capture: r.capture}))
+  );
+  for (const g of games) {
+    if (latest.has(g.id)) continue;
+    for (const p of g.players) {
+      for (const [market, forecast] of Object.entries(p.markets)) {
+        entries.push({...forecast, game:g.id, matchup:g.away+' at '+g.home, kickoff:g.kickoff,
+          id:p.id, player:p.name, team:p.team, market});
+      }
+    }
+  }
+  return entries.flatMap(row => {
+    const metric = board.metrics[row.market];
+    const mae = metric?.holdout_mae?.[row.method];
+    if (!(row.projection > 0) || !Number.isFinite(mae) || !(metric.holdout_n > 0)) return [];
+    return [{...row, mae, n:metric.holdout_n, relativeError:mae/row.projection}];
+  }).sort((a,b) => a.relativeError-b.relativeError || b.n-a.n ||
+    a.player.localeCompare(b.player) || a.market.localeCompare(b.market) ||
+    propKey(a.game,a.id,a.market).localeCompare(propKey(b.game,b.id,b.market))).slice(0,10);
+}
+function topPropsTable(ranked) {
+  if (!ranked.length) return '';
+  return '<section class="card"><h2>Top '+ranked.length+' player prop projections</h2>'+
+    '<p class="muted">Across all supported markets. Lower historical holdout error relative to the projected stat ranks higher. This is a forecast ranking. Sportsbook edges and hit probabilities require verified lines and calibration. Historical rankings use the latest available validation data.</p>'+
+    table(['Rank','Player','Matchup','Prop','Projection','Holdout average error','Holdout n'],
+      ranked.map((row,index) => [
+        index===0?'1 · Top projection':index+1,row.player+' · '+row.team,row.matchup,labels[row.market],
+        row.projection,row.mae,row.n
+      ]), ranked.map(() => true))+'</section>';
+}
 function receipts(){
   const date=dates.value;
   const saved=board.receipts.filter(r=>r.date===date);
   if(!saved.length)return '<h2>Pregame receipts and results</h2><p class="note">No pregame snapshot was captured for this date.</p>';
-  return '<h2>Pregame receipts and results</h2>'+saved.map(r=>'<article class="card"><h3>'+esc(r.matchup)+' · '+esc(time(r.kickoff))+'</h3><p class="muted">Captured '+esc(time(r.capture))+' · '+esc(r.edition==='early'?'Early pregame':'Pregame')+' · Model '+esc(r.version)+'</p>'+
+  const ranked=topProps([],saved);
+  const ranks=new Map(ranked.map((row,index)=>[propKey(row.game,row.id,row.market)+':'+row.capture,index+1]));
+  const receiptRank=(receipt,row)=>ranks.get(propKey(receipt.game,row.id,row.market)+':'+receipt.capture);
+  return '<h2>Pregame receipts and results</h2>'+topPropsTable(ranked)+saved.map(r=>'<article class="card"><h3>'+esc(r.matchup)+' · '+esc(time(r.kickoff))+'</h3><p class="muted">Captured '+esc(time(r.capture))+' · '+esc(r.edition==='early'?'Early pregame':'Pregame')+' · Model '+esc(r.version)+'</p>'+
     table(['Player','Pos','Market','Projection','Line','Direction','Probability','Actual','Error','W/L/P','Volume error','Efficiency error'],r.rows.map(row=>{
       const result=board.results[r.game+':'+r.capture+':'+row.id+':'+row.market]||{};
-      return [row.player,row.position,labels[row.market],row.projection,row.line,row.direction,pct(row.probability),result.actual,result.error,result.settlement,result.volume_error,result.efficiency_error];
-    }))+'</article>').join('');
+      const rank=receiptRank(r,row);
+      return [row.player+(rank?' · #'+rank:''),row.position,labels[row.market],row.projection,row.line,row.direction,pct(row.probability),result.actual,result.error,result.settlement,result.volume_error,result.efficiency_error];
+    }), r.rows.map(row=>Boolean(receiptRank(r,row))))+'</article>').join('');
 }
 function render(){
   if(!board)return;
@@ -96,6 +141,7 @@ function render(){
   const day = view==='today'?today:view==='tomorrow'?dateKey(tomorrowDate):dates.value;
   const games=board.games.filter(g=>g.date===day);
   content.innerHTML='<h2>'+esc(day||'Slate')+' · '+games.length+' matchups</h2><p class="note">'+esc(board.kambi)+'</p>'+
+    (!query.value.trim()?topPropsTable(topProps(games,board.receipts.filter(r=>r.date===day))):'')+
     (games.map(matchup).join('')||'<p class="muted">No matching games or players.</p>');
 }
 async function load(){
