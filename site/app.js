@@ -150,19 +150,20 @@ function offerDetails(offer) {
   return '<small><a href="'+esc(offer.source)+'">'+esc(offer.book)+'</a> · Over '+esc(price(offer.over))+
     ' · Under '+esc(price(offer.under))+' · Checked '+esc(time(offer.retrieved))+'</small>';
 }
-function propLineCell({row, game, player, receiptView}) {
+function propLineCell({row, game, player}) {
   const key = propKey(row.game,row.id,row.market);
-  const values = (player?.history ?? []).filter(log=>log.start < row.kickoff)
-    .map(log=>log[row.market]).filter(Number.isFinite);
+  const values = row.recent_values ?? board.receipt_history?.[key] ??
+    (player?.history ?? []).filter(log=>log.start < row.kickoff)
+      .map(log=>log[row.market]).filter(Number.isFinite);
   const screenshotLine = game?.date === '2026-11-29' && row.player === 'Jaxon Smith-Njigba' &&
     row.market === 'receiving_yards' ? 96.5 : null;
   const liveOffer = player?.markets[row.market]?.offer;
-  const offer = (receiptView ? row.offer ?? liveOffer : liveOffer ?? row.offer);
+  const offer = liveOffer ?? row.offer;
   const savedLine = offer?.line ?? (Number.isFinite(row.line) ? row.line : screenshotLine);
   const input = comparisonLines.get(key) ?? (savedLine ?? '');
   const line = input === '' ? null : Number(input);
   const source = offer ? '' : Number.isFinite(row.line) ? 'Archived line' : screenshotLine != null ? 'Line from your Nov. 29 screenshot' : '';
-  const bookStatus = offer ? '<strong>'+ (receiptView && row.offer ? 'Archived book line ' : 'Current book line ')+esc(offer.line)+'</strong><br>'+offerDetails(offer) : '<strong>Book line unavailable</strong>';
+  const bookStatus = offer ? '<strong>'+ (!liveOffer && row.offer ? 'Archived book line ' : 'Current book line ')+esc(offer.line)+'</strong><br>'+offerDetails(offer) : '<strong>Book line unavailable</strong>';
   return bookStatus+'<label>Compare line<input type="number" step="any" inputmode="decimal" data-prop-line="'+esc(key)+
     '" data-history="'+esc(JSON.stringify(values))+'" data-projection="'+esc(row.projection)+
     '" value="'+esc(input)+'"></label>'+(source?'<small>'+esc(source)+'</small>':'')+
@@ -190,11 +191,14 @@ function receipts(){
   const receiptRank=(receipt,row)=>ranks.get(propKey(receipt.game,row.id,row.market)+':'+receipt.capture);
   return '<h2>Pregame receipts and results</h2>'+topPropsTable(ranked,true)+saved.map(r=>'<article class="card"><h3>'+esc(r.matchup)+' · '+esc(time(r.kickoff))+'</h3><p class="muted">Captured '+esc(time(r.capture))+' · '+esc(r.edition==='early'?'Early pregame':'Pregame')+' · Model '+esc(r.version)+'</p>'+
     (!r.rows.some(row=>row.line!=null)?'<p class="note">Projection-only snapshot. No sportsbook lines were captured in this edition. See the newer pregame edition when available.</p>':'')+
-    table(['Player','Pos','Market','Projection','Line','Direction','Probability','Actual','Error','W/L/P','Volume error','Efficiency error'],r.rows.map(row=>{
+    table(['Player','Pos','Market','Projection','Archived line','Direction','Probability','Actual','Error','W/L/P','Volume error','Efficiency error','Book line and historical hits'],r.rows.map(row=>{
       const result=board.results[r.game+':'+r.capture+':'+row.id+':'+row.market]||{};
       const rank=receiptRank(r,row);
-      return [row.player+(rank?' · #'+rank:''),row.position,labels[row.market],row.projection,row.line,row.direction,pct(row.probability),result.actual,result.error,result.settlement,result.volume_error,result.efficiency_error];
-    }), r.rows.map(row=>Boolean(receiptRank(r,row))))+'</article>').join('');
+      const game=board.games.find(game=>game.id===r.game);
+      return [row.player+(rank?' · #'+rank:''),row.position,labels[row.market],row.projection,row.line,row.direction,pct(row.probability),result.actual,result.error,result.settlement,result.volume_error,result.efficiency_error,
+        {row:{...row,game:r.game,kickoff:r.kickoff},game,
+          player:game?.players.find(p=>p.id===row.id),receiptView:true}];
+    }), r.rows.map(row=>Boolean(receiptRank(r,row))), propLineCell, 12)+'</article>').join('');
 }
 function render(){
   if(!board)return;
