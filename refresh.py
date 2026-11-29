@@ -1,4 +1,6 @@
 """Refresh the public NFL board and append immutable pregame snapshots."""
+from sportsbook import pregame_props, player_key, BOOK
+
 import csv
 import gzip
 import io
@@ -392,6 +394,7 @@ def main():
         ordered = sorted(v[key] for v in defense_all.values() if v[key] is not None)
         ranking[key] = ordered[::-1] if key == "INT per attempt" else ordered
     ARCHIVE.mkdir(parents=True, exist_ok=True)
+    sportsbook, metadata['kambi'] = pregame_props(schedule, current, optional)
     board = []
     for game in sorted(schedule.values(), key=kickoff):
         if not start.isoformat() <= game["date"] <= end.isoformat():
@@ -456,7 +459,8 @@ def main():
                 for key in MARKETS[pos]:
                     method = metrics[key]["method"]
                     calc = project(usable, key, offense, defense, totals) if len(usable) >= 3 else None
-                    forecasts[key] = dict(projection=rounded(calc[method]) if calc else None,
+                    quote = sportsbook.get(game_id, {}).get((player_key(player["name"]), key))
+                    forecasts[key] = dict(offer=quote, projection=rounded(calc[method]) if calc else None,
                                           baseline=rounded(calc["season"]) if calc else None, method=method,
                                           history=summarize(hist, key, opp))
                 player["markets"] = forecasts
@@ -484,10 +488,15 @@ def main():
                 if market["projection"] is None:
                     continue
                 driver = DRIVER.get(key)
+                offer = market.get("offer")
+                line = offer["line"] if offer else None
+                direction = None if line is None or market["projection"] == line else (
+                    "over" if market["projection"] > line else "under"
+                )
                 saved.append(dict(id=p["id"], player=p["name"], position=p["pos"], team=p["team"], market=key,
                                   projection=market["projection"], baseline=market["baseline"], method=market["method"],
                                   opportunity=p["markets"][driver]["projection"] if driver else None,
-                                  line=None, direction=None, probability=None))
+                                  line=line, offer=offer, direction=direction, probability=None))
         if saved:
             dump(receipt_path, dict(game=game_id, date=game["date"], kickoff=game["kickoff"], capture=captured.isoformat(), edition=edition,
                                      matchup=f'{names[0]} at {names[1]}', rows=saved, version=VERSION, sources=metadata), immutable=True)
@@ -496,7 +505,7 @@ def main():
     dump(DATA / "board.json", dict(generated=now().isoformat(), sources=metadata, games=board, metrics=metrics,
                                    holdout_week=holdout_week, receipts=receipts, results=results, tracker=tracker,
                                    latest_stat_date=max((r["date"] for r in stats), default=None),
-                                   kambi="No verified Kambi player-prop feed configured"))
+                                   kambi=f"{BOOK} · {sum(m.get('offer') is not None for g in board for p in g['players'] for m in p['markets'].values())} matched pregame player lines"))
     print(f"{len(stats)} player games, {len(board)} schedule games, {len(receipts)} archived games")
 
 
