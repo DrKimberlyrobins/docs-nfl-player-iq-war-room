@@ -52,17 +52,22 @@ def pregame_props(schedule, current, fetch):
                 continue
             sides = {o["type"]: o for o in offer["outcomes"] if o.get("status") == "OPEN"}
             over, under = sides.get("OT_OVER"), sides.get("OT_UNDER")
-            if not over or not under or not over.get("participant") or over.get("participantId") != under.get("participantId"):
+            available = [side for side in (over, under) if side and side.get("oddsAmerican")]
+            if not available:
                 continue
-            line = over.get("line")
-            if not isinstance(line, int) or line != under.get("line") or not over.get("oddsAmerican") or not under.get("oddsAmerican"):
+            first = available[0]
+            line = first.get("line")
+            if not isinstance(line, int) or not first.get("participant") or any(
+                side.get("line") != line or side.get("participantId") != first.get("participantId")
+                for side in available
+            ):
                 continue
-            key = player_key(over["participant"]), market
+            key = player_key(first["participant"]), market
             if key in offers:
                 duplicates.add(key)
-            offers[key] = dict(line=line / 1000, over=over["oddsAmerican"], under=under["oddsAmerican"],
+            offers[key] = dict(line=line / 1000, over=(over or {}).get("oddsAmerican"), under=(under or {}).get("oddsAmerican"),
                                book=BOOK, source=url, retrieved=source["retrieved"],
-                               updated=max(over.get("changedDate", ""), under.get("changedDate", "")))
+                               updated=max(side.get("changedDate", "") for side in available))
         return game, {key: quote for key, quote in offers.items() if key not in duplicates}
 
     with ThreadPoolExecutor(max_workers=8) as pool:
