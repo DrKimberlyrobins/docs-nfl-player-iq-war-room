@@ -182,12 +182,14 @@ function topPropsTable(ranked, receiptView = false) {
 }
 function receipts(){
   const date=dates.value;
-  const saved=board.receipts.filter(r=>r.date===date);
+  const saved=board.receipts.filter(r=>r.date===date).sort((a,b)=>
+    Date.parse(a.kickoff)-Date.parse(b.kickoff) || a.game.localeCompare(b.game) || Date.parse(b.capture)-Date.parse(a.capture));
   if(!saved.length)return '<h2>Pregame receipts and results</h2><p class="note">No pregame snapshot was captured for this date.</p>';
   const ranked=topProps([],saved);
   const ranks=new Map(ranked.map((row,index)=>[propKey(row.game,row.id,row.market)+':'+row.capture,index+1]));
   const receiptRank=(receipt,row)=>ranks.get(propKey(receipt.game,row.id,row.market)+':'+receipt.capture);
   return '<h2>Pregame receipts and results</h2>'+topPropsTable(ranked,true)+saved.map(r=>'<article class="card"><h3>'+esc(r.matchup)+' · '+esc(time(r.kickoff))+'</h3><p class="muted">Captured '+esc(time(r.capture))+' · '+esc(r.edition==='early'?'Early pregame':'Pregame')+' · Model '+esc(r.version)+'</p>'+
+    (!r.rows.some(row=>row.line!=null)?'<p class="note">Projection-only snapshot. No sportsbook lines were captured in this edition. See the newer pregame edition when available.</p>':'')+
     table(['Player','Pos','Market','Projection','Line','Direction','Probability','Actual','Error','W/L/P','Volume error','Efficiency error'],r.rows.map(row=>{
       const result=board.results[r.game+':'+r.capture+':'+row.id+':'+row.market]||{};
       const rank=receiptRank(r,row);
