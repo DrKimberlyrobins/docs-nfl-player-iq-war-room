@@ -145,7 +145,7 @@ function topPropsTable(ranked) {
         index===0?'1 · Top projection':index+1,row.player+' · '+row.team,row.matchup,labels[row.market],
         row.projection,row.mae,row.n,...directionCells(board.metrics[row.market]?.holdout_direction?.[row.method]),
         {row,game:board.games.find(game=>game.id===row.game),player:board.games.find(game=>game.id===row.game)?.players.find(p=>p.id===row.id)}
-      ]), ranked.map(() => true))+'</section>';
+      ]), ranked.map(() => true), propLineCell)+'</section>';
 }
 function receipts(){
   const date=dates.value;
