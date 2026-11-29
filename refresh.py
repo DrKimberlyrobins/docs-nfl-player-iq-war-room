@@ -493,6 +493,8 @@ def main():
                 direction = None if line is None or market["projection"] == line else (
                     "over" if market["projection"] > line else "under"
                 )
+                if direction and not offer.get(direction):
+                    direction = None
                 saved.append(dict(id=p["id"], player=p["name"], position=p["pos"], team=p["team"], market=key,
                                   projection=market["projection"], baseline=market["baseline"], method=market["method"],
                                   opportunity=p["markets"][driver]["projection"] if driver else None,
