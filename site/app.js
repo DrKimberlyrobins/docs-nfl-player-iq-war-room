@@ -58,7 +58,7 @@ function player(p, game) {
   const keys=Object.keys(p.markets);
   const pRows=keys.map(key=>{
     const m=p.markets[key], h=m.history;
-    return [labels[key],m.projection,m.offer ? m.offer.line+' ('+m.offer.over+' / '+m.offer.under+')' : null,m.method,pair(h.season),pair(h.last3),pair(h.last5),pair(h.last10),h.median,h.sd,pair(h.home),pair(h.away),pair(h.opponent)];
+    return [labels[key],m.projection,m.offer ? m.offer.line+' ('+(m.offer.over??'—')+' / '+(m.offer.under??'—')+')' : null,m.method,pair(h.season),pair(h.last3),pair(h.last5),pair(h.last10),h.median,h.sd,pair(h.home),pair(h.away),pair(h.opponent)];
   });
   const notes=[p.pos==='QB' ? 'Projected starter' : 'Depth rank '+p.depth_rank,p.injury.status,p.injury.shortComment,p.roster_week && 'Roster week '+p.roster_week,p.snap_share!=null && 'Last-five offensive snap share '+pct(p.snap_share),p.target_share!=null && 'Targets per team pass attempt '+pct(p.target_share)].filter(Boolean);
   const logRows=[...p.history].reverse().map(r=>[r.date,r.team,r.opponent,...keys.map(k=>r[k])]);
@@ -146,7 +146,7 @@ function hitRateSummary(values, line, projection) {
 }
 function offerDetails(offer) {
   if (!offer) return '';
-  const price = value => Number(value)>0 ? '+'+Number(value) : String(value);
+  const price = value => value == null ? "unavailable" : Number(value)>0 ? '+'+Number(value) : String(value);
   return '<small><a href="'+esc(offer.source)+'">'+esc(offer.book)+'</a> · Over '+esc(price(offer.over))+
     ' · Under '+esc(price(offer.under))+' · Checked '+esc(time(offer.retrieved))+'</small>';
 }
