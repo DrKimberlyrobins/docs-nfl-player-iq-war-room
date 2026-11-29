@@ -58,14 +58,14 @@ function player(p, game) {
   const keys=Object.keys(p.markets);
   const pRows=keys.map(key=>{
     const m=p.markets[key], h=m.history;
-    return [labels[key],m.projection,m.method,pair(h.season),pair(h.last3),pair(h.last5),pair(h.last10),h.median,h.sd,pair(h.home),pair(h.away),pair(h.opponent)];
+    return [labels[key],m.projection,m.offer ? m.offer.line+' ('+m.offer.over+' / '+m.offer.under+')' : null,m.method,pair(h.season),pair(h.last3),pair(h.last5),pair(h.last10),h.median,h.sd,pair(h.home),pair(h.away),pair(h.opponent)];
   });
   const notes=[p.pos==='QB' ? 'Projected starter' : 'Depth rank '+p.depth_rank,p.injury.status,p.injury.shortComment,p.roster_week && 'Roster week '+p.roster_week,p.snap_share!=null && 'Last-five offensive snap share '+pct(p.snap_share),p.target_share!=null && 'Targets per team pass attempt '+pct(p.target_share)].filter(Boolean);
   const logRows=[...p.history].reverse().map(r=>[r.date,r.team,r.opponent,...keys.map(k=>r[k])]);
   return '<details class="player"><summary>'+esc(p.name)+' · '+esc(p.team)+' '+esc(p.pos)+'</summary><p class="muted">'+notes.map(esc).join(' · ')+'</p>'+
     readiness(p,game)+
     (p.pos==='QB' ? attemptComparison(p.history) : '')+
-    table(['Market','Projection','Model','Season (n)','Last 3 (n)','Last 5 (n)','Last 10 (n)','Median','SD','Home (n)','Away (n)','vs. opponent (n)'],pRows)+
+    table(['Market','Projection','Book line (O/U prices)','Model','Season (n)','Last 3 (n)','Last 5 (n)','Last 10 (n)','Median','SD','Home (n)','Away (n)','vs. opponent (n)'],pRows)+
     '<details><summary>Game logs</summary>'+table(['Date','Team','Opponent',...keys.map(k=>labels[k])],logRows)+'</details>'+
     '<details><summary>Opportunities by score state</summary>'+table(['Market','Leading','Tied','Trailing'],['attempts','carries','targets'].filter(k=>keys.includes(k)).map(k=>[labels[k],...['leading','tied','trailing'].map(s=>p.splits[s+'_'+k]??0)]))+'</details></details>';
 }
@@ -144,22 +144,29 @@ function hitRateSummary(values, line, projection) {
   };
   return direction+' '+line+' · Last 10: '+summarize(10)+' · Last 5: '+summarize(5);
 }
-function propLineCell({row, game, player}) {
+function offerDetails(offer) {
+  if (!offer) return '';
+  const price = value => Number(value)>0 ? '+'+Number(value) : String(value);
+  return '<small><a href="'+esc(offer.source)+'">'+esc(offer.book)+'</a> · Over '+esc(price(offer.over))+
+    ' · Under '+esc(price(offer.under))+' · Checked '+esc(time(offer.retrieved))+'</small>';
+}
+function propLineCell({row, game, player, receiptView}) {
   const key = propKey(row.game,row.id,row.market);
   const values = (player?.history ?? []).filter(log=>log.start < row.kickoff)
     .map(log=>log[row.market]).filter(Number.isFinite);
   const screenshotLine = game?.date === '2026-11-29' && row.player === 'Jaxon Smith-Njigba' &&
     row.market === 'receiving_yards' ? 96.5 : null;
-  const savedLine = Number.isFinite(row.line) ? row.line : screenshotLine;
+  const offer = (receiptView ? row.offer : player?.markets[row.market]?.offer) ?? row.offer;
+  const savedLine = offer?.line ?? (Number.isFinite(row.line) ? row.line : screenshotLine);
   const input = comparisonLines.get(key) ?? (savedLine ?? '');
   const line = input === '' ? null : Number(input);
-  const source = Number.isFinite(row.line) ? 'Archived line' : screenshotLine != null ? 'Line from your Nov. 29 screenshot' : '';
+  const source = offer ? '' : Number.isFinite(row.line) ? 'Archived line' : screenshotLine != null ? 'Line from your Nov. 29 screenshot' : '';
   return '<label>Compare line<input type="number" step="any" inputmode="decimal" data-prop-line="'+esc(key)+
     '" data-history="'+esc(JSON.stringify(values))+'" data-projection="'+esc(row.projection)+
-    '" value="'+esc(input)+'"></label>'+(source?'<small>'+esc(source)+'</small>':'')+
+    '" value="'+esc(input)+'"></label>'+offerDetails(offer)+(source?'<small>'+esc(source)+'</small>':'')+
     '<p class="muted" data-hit-summary aria-live="polite">'+esc(hitRateSummary(values,line,row.projection))+'</p>';
 }
-function topPropsTable(ranked) {
+function topPropsTable(ranked, receiptView = false) {
   if (!ranked.length) return '';
   return '<section class="card"><h2>Top '+ranked.length+' player prop projections</h2>'+
     '<p class="muted">Across supported markets other than Targets. Lower historical holdout error relative to the projected stat ranks higher. This is a forecast ranking. Sportsbook edges and hit probabilities require verified lines and calibration. Historical rankings use the latest available validation data. Miss counts and sizes describe the market model across its holdout sample. A positive signed error means forecasts ran high.</p>'+
@@ -167,7 +174,7 @@ function topPropsTable(ranked) {
       ranked.map((row,index) => [
         index===0?'1 · Top projection':index+1,row.player+' · '+row.team,row.matchup,labels[row.market],
         row.projection,row.mae,row.n,...directionCells(board.metrics[row.market]?.holdout_direction?.[row.method]),
-        {row,game:board.games.find(game=>game.id===row.game),player:board.games.find(game=>game.id===row.game)?.players.find(p=>p.id===row.id)}
+        {row,receiptView,game:board.games.find(game=>game.id===row.game),player:board.games.find(game=>game.id===row.game)?.players.find(p=>p.id===row.id)}
       ]), ranked.map(() => true), propLineCell)+'</section>';
 }
 function receipts(){
@@ -177,7 +184,7 @@ function receipts(){
   const ranked=topProps([],saved);
   const ranks=new Map(ranked.map((row,index)=>[propKey(row.game,row.id,row.market)+':'+row.capture,index+1]));
   const receiptRank=(receipt,row)=>ranks.get(propKey(receipt.game,row.id,row.market)+':'+receipt.capture);
-  return '<h2>Pregame receipts and results</h2>'+topPropsTable(ranked)+saved.map(r=>'<article class="card"><h3>'+esc(r.matchup)+' · '+esc(time(r.kickoff))+'</h3><p class="muted">Captured '+esc(time(r.capture))+' · '+esc(r.edition==='early'?'Early pregame':'Pregame')+' · Model '+esc(r.version)+'</p>'+
+  return '<h2>Pregame receipts and results</h2>'+topPropsTable(ranked,true)+saved.map(r=>'<article class="card"><h3>'+esc(r.matchup)+' · '+esc(time(r.kickoff))+'</h3><p class="muted">Captured '+esc(time(r.capture))+' · '+esc(r.edition==='early'?'Early pregame':'Pregame')+' · Model '+esc(r.version)+'</p>'+
     table(['Player','Pos','Market','Projection','Line','Direction','Probability','Actual','Error','W/L/P','Volume error','Efficiency error'],r.rows.map(row=>{
       const result=board.results[r.game+':'+r.capture+':'+row.id+':'+row.market]||{};
       const rank=receiptRank(r,row);
