@@ -9,7 +9,7 @@ const time = value => new Intl.DateTimeFormat('en-US',{timeZone,month:'short',da
 const esc = value => String(value ?? '—').replace(/[&<>"']/g, x => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[x]);
 const pct = value => value == null ? '—' : (value * 100).toFixed(1) + '%';
 const pair = ([value,n]) => value == null ? '—' : value + ' (' + n + ')';
-const table = (headers,rows,highlight = []) => '<div class="tables"><table><thead><tr>' + headers.map(h=>'<th scope="col">'+esc(h)+'</th>').join('') + '</tr></thead><tbody>' + rows.map((row,index)=>'<tr'+(highlight[index]?' class="top"':'')+'>'+row.map(cell => '<td>'+esc(cell)+'</td>').join('')+'</tr>').join('') + '</tbody></table></div>';
+const table = (headers,rows,highlight = [], lastCell = null) => '<div class="tables"><table><thead><tr>' + headers.map(h=>'<th scope="col">'+esc(h)+'</th>').join('') + '</tr></thead><tbody>' + rows.map((row,index)=>'<tr'+(highlight[index]?' class="top"':'')+'>'+row.map((cell,column) => '<td>'+(lastCell && column===row.length-1 ? lastCell(cell) : esc(cell))+'</td>').join('')+'</tr>').join('') + '</tbody></table></div>';
 const teamLogo = team => '<img alt="" width="32" height="32" loading="lazy" src="https://a.espncdn.com/i/teamlogos/nfl/500/'+encodeURIComponent(({LA:'lar',JAX:'jax',WAS:'wsh'})[team] ?? team.toLowerCase())+'.png">'+esc(team);
 let board, view = 'today';
 function attemptComparison(history) {
@@ -106,14 +106,45 @@ function topProps(games, saved) {
     a.player.localeCompare(b.player) || a.market.localeCompare(b.market) ||
     propKey(a.game,a.id,a.market).localeCompare(propKey(b.game,b.id,b.market))).slice(0,10);
 }
+const comparisonLines = new Map();
+function hitRateSummary(values, line, projection) {
+  if (line == null) return 'Enter a line to compare.';
+  const under = projection < line;
+  const direction = projection === line ? 'Over history · Projection equals line' : under ? 'Under' : 'Over';
+  const summarize = size => {
+    const games = values.slice(-size);
+    if (!games.length) return 'unavailable';
+    const hits = games.filter(value => under ? value < line : value > line).length;
+    const pushes = games.filter(value => value === line).length;
+    const percent = Math.round(100 * hits / games.length);
+    return hits+'/'+games.length+' ('+percent+'%)'+(pushes?' · '+pushes+' push'+(pushes===1?'':'es'):'');
+  };
+  return direction+' '+line+' · Last 10: '+summarize(10)+' · Last 5: '+summarize(5);
+}
+function propLineCell({row, game, player}) {
+  const key = propKey(row.game,row.id,row.market);
+  const values = (player?.history ?? []).filter(log=>log.start < row.kickoff)
+    .map(log=>log[row.market]).filter(Number.isFinite);
+  const screenshotLine = game?.date === '2026-11-29' && row.player === 'Jaxon Smith-Njigba' &&
+    row.market === 'receiving_yards' ? 96.5 : null;
+  const savedLine = Number.isFinite(row.line) ? row.line : screenshotLine;
+  const input = comparisonLines.get(key) ?? (savedLine ?? '');
+  const line = input === '' ? null : Number(input);
+  const source = Number.isFinite(row.line) ? 'Archived line' : screenshotLine != null ? 'Line from your Nov. 29 screenshot' : '';
+  return '<label>Compare line<input type="number" step="any" inputmode="decimal" data-prop-line="'+esc(key)+
+    '" data-history="'+esc(JSON.stringify(values))+'" data-projection="'+esc(row.projection)+
+    '" value="'+esc(input)+'"></label>'+(source?'<small>'+esc(source)+'</small>':'')+
+    '<p class="muted" data-hit-summary aria-live="polite">'+esc(hitRateSummary(values,line,row.projection))+'</p>';
+}
 function topPropsTable(ranked) {
   if (!ranked.length) return '';
   return '<section class="card"><h2>Top '+ranked.length+' player prop projections</h2>'+
     '<p class="muted">Across supported markets other than Targets. Lower historical holdout error relative to the projected stat ranks higher. This is a forecast ranking. Sportsbook edges and hit probabilities require verified lines and calibration. Historical rankings use the latest available validation data. Miss counts and sizes describe the market model across its holdout sample. A positive signed error means forecasts ran high.</p>'+
-    table(['Rank','Player','Matchup','Prop','Projection','Holdout average error','Holdout n',...directionHeaders],
+    table(['Rank','Player','Matchup','Prop','Projection','Holdout average error','Holdout n',...directionHeaders,'Historical hits at line'],
       ranked.map((row,index) => [
         index===0?'1 · Top projection':index+1,row.player+' · '+row.team,row.matchup,labels[row.market],
-        row.projection,row.mae,row.n,...directionCells(board.metrics[row.market]?.holdout_direction?.[row.method])
+        row.projection,row.mae,row.n,...directionCells(board.metrics[row.market]?.holdout_direction?.[row.method]),
+        {row,game:board.games.find(game=>game.id===row.game),player:board.games.find(game=>game.id===row.game)?.players.find(p=>p.id===row.id)}
       ]), ranked.map(() => true))+'</section>';
 }
 function receipts(){
@@ -175,6 +206,15 @@ document.querySelectorAll('nav button').forEach(button=>button.addEventListener(
   render();
 }));
 query.addEventListener('input',render);
+content.addEventListener('input',event=>{
+  const input=event.target;
+  if (!input.matches('[data-prop-line]')) return;
+  comparisonLines.set(input.dataset.propLine,input.value);
+  input.closest('td').querySelector('[data-hit-summary]').textContent=hitRateSummary(
+    JSON.parse(input.dataset.history), Number.isFinite(input.valueAsNumber)?input.valueAsNumber:null,
+    Number(input.dataset.projection)
+  );
+});
 dates.addEventListener('change',render);
 document.querySelector('#print').addEventListener('click',()=>window.print());
 load();
