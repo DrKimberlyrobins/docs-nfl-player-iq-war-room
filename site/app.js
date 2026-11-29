@@ -12,6 +12,26 @@ const pair = ([value,n]) => value == null ? '—' : value + ' (' + n + ')';
 const table = (headers,rows) => '<div class="tables"><table><thead><tr>' + headers.map(h=>'<th scope="col">'+esc(h)+'</th>').join('') + '</tr></thead><tbody>' + rows.map(row=>'<tr>'+row.map(cell => '<td>'+esc(cell)+'</td>').join('')+'</tr>').join('') + '</tbody></table></div>';
 const teamLogo = team => '<img alt="" width="32" height="32" loading="lazy" src="https://a.espncdn.com/i/teamlogos/nfl/500/'+encodeURIComponent(({LA:'lar',JAX:'jax',WAS:'wsh'})[team] ?? team.toLowerCase())+'.png">'+esc(team);
 let board, view = 'today';
+function attemptComparison(history) {
+  const newest = [...history].reverse();
+  const actual = newest.slice(0, 5);
+  const qualifying = newest.filter(game => game.attempts >= 15).slice(0, 5);
+  const average = games => games.length
+    ? (games.reduce((sum, game) => sum + game.attempts, 0) / games.length).toFixed(1)
+    : '—';
+  const describe = (game, markSkipped) => game
+    ? game.date + ' ' + (game.home ? 'vs ' : 'at ') + game.opponent + ' · ' + game.attempts +
+      (markSkipped && game.attempts < 15 ? ' (skipped)' : '')
+    : '—';
+  const rows = Array.from({length: Math.max(actual.length, qualifying.length)}, (_, index) =>
+    [describe(actual[index], true), describe(qualifying[index], false)]
+  );
+  rows.push(['Average ' + average(actual) + ' (n=' + actual.length + ')',
+    'Average ' + average(qualifying) + ' (n=' + qualifying.length + ')']);
+  return '<h3>Pass attempts by game</h3>' +
+    '<p class="muted">Newest first. The model skips games with fewer than 15 attempts and needs at least three qualifying games for a projection.</p>' +
+    table(['Actual last 5 games', 'Model’s last 5 qualifying games'], rows);
+}
 function player(p) {
   const keys=Object.keys(p.markets);
   const pRows=keys.map(key=>{
@@ -21,6 +41,7 @@ function player(p) {
   const notes=[p.pos==='QB' ? 'Projected starter' : 'Depth rank '+p.depth_rank,p.injury.status,p.injury.shortComment,p.roster_week && 'Roster week '+p.roster_week,p.snap_share!=null && 'Last-five offensive snap share '+pct(p.snap_share),p.target_share!=null && 'Targets per team pass attempt '+pct(p.target_share)].filter(Boolean);
   const logRows=[...p.history].reverse().map(r=>[r.date,r.team,r.opponent,...keys.map(k=>r[k])]);
   return '<details class="player"><summary>'+esc(p.name)+' · '+esc(p.team)+' '+esc(p.pos)+'</summary><p class="muted">'+notes.map(esc).join(' · ')+'</p>'+
+    (p.pos==='QB' ? attemptComparison(p.history) : '')+
     table(['Market','Projection','Model','Season (n)','Last 3 (n)','Last 5 (n)','Last 10 (n)','Median','SD','Home (n)','Away (n)','vs. opponent (n)'],pRows)+
     '<details><summary>Game logs</summary>'+table(['Date','Team','Opponent',...keys.map(k=>labels[k])],logRows)+'</details>'+
     '<details><summary>Opportunities by score state</summary>'+table(['Market','Leading','Tied','Trailing'],['attempts','carries','targets'].filter(k=>keys.includes(k)).map(k=>[labels[k],...['leading','tied','trailing'].map(s=>p.splits[s+'_'+k]??0)]))+'</details></details>';
