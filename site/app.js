@@ -60,11 +60,18 @@ function matchup(g) {
     (injuries?'<details><summary>Defense, coaching and availability</summary>'+injuries+'</details>':'')+
     (players.length?'<h3>Player projections</h3>'+players.map(player).join(''):'<p class="muted">Pregame board unavailable for this game. Check the receipt archive for saved forecasts.</p>')+'</article>';
 }
+const directionHeaders = ['Too high: count / avg miss','Too low: count / avg miss','Exact','Avg signed error'];
+function directionCells(result) {
+  if (!result) return ['—','—','—','—'];
+  const formatMiss = (n, avg) => n + ' / ' + (avg ?? '—');
+  return [formatMiss(result.high_n,result.high_avg),formatMiss(result.low_n,result.low_avg),
+    result.exact_n,result.bias > 0 ? '+'+result.bias : result.bias];
+}
 function accuracy(){
   const entries=Object.entries(board.metrics).sort((a,b)=>(b[1].skill??-Infinity)-(a[1].skill??-Infinity));
-  const metrics=entries.map(([k,m])=>[labels[k],m.method,m.selection_n,m.holdout_n,m.holdout_mae[m.method],m.holdout_mae.season,pct(m.skill)]);
+  const metrics=entries.map(([k,m])=>[labels[k],m.method,m.selection_n,m.holdout_n,m.holdout_mae[m.method],m.holdout_mae.season,pct(m.skill),...directionCells(m.holdout_direction?.[m.method])]);
   const live=Object.keys(labels).map(k=>{const m=board.tracker[k]||{};return [labels[k],m.n??0,m.wins??0,m.losses??0,m.pushes??0,pct(m.hit_rate),m.mae,m.baseline_mae]});
-  return '<h2>Historical walk-forward validation</h2><p class="note">Holdout starts at Week '+esc(board.holdout_week)+'. Sorted by mean absolute error improvement over the season-average baseline. Sample includes players with three prior recorded games who appeared in the test game. This is a conditional-on-appearance test.</p>'+table(['Market','Selected model','Selection n','Holdout n','Model MAE','Baseline MAE','Relative skill'],metrics)+
+  return '<h2>Historical walk-forward validation</h2><p class="note">Holdout starts at Week '+esc(board.holdout_week)+'. Sorted by mean absolute error improvement over the season-average baseline. Sample includes players with three prior recorded games who appeared in the test game. This is a conditional-on-appearance test. For signed error, positive means forecasts ran high and negative means they ran low.</p>'+table(['Market','Selected model','Selection n','Holdout n','Model MAE','Baseline MAE','Relative skill',...directionHeaders],metrics)+
     '<h2>Graded pregame receipts</h2><p class="muted">Probabilities, calibration and verified Kambi line results are unavailable.</p>'+table(['Market','Graded projections','Wins','Losses','Pushes','Hit rate','Model MAE','Baseline MAE'],live);
 }
 function propKey(game, player, market) {
@@ -102,11 +109,11 @@ function topProps(games, saved) {
 function topPropsTable(ranked) {
   if (!ranked.length) return '';
   return '<section class="card"><h2>Top '+ranked.length+' player prop projections</h2>'+
-    '<p class="muted">Across supported markets other than Targets. Lower historical holdout error relative to the projected stat ranks higher. This is a forecast ranking. Sportsbook edges and hit probabilities require verified lines and calibration. Historical rankings use the latest available validation data.</p>'+
-    table(['Rank','Player','Matchup','Prop','Projection','Holdout average error','Holdout n'],
+    '<p class="muted">Across supported markets other than Targets. Lower historical holdout error relative to the projected stat ranks higher. This is a forecast ranking. Sportsbook edges and hit probabilities require verified lines and calibration. Historical rankings use the latest available validation data. Miss counts and sizes describe the market model across its holdout sample. A positive signed error means forecasts ran high.</p>'+
+    table(['Rank','Player','Matchup','Prop','Projection','Holdout average error','Holdout n',...directionHeaders],
       ranked.map((row,index) => [
         index===0?'1 · Top projection':index+1,row.player+' · '+row.team,row.matchup,labels[row.market],
-        row.projection,row.mae,row.n
+        row.projection,row.mae,row.n,...directionCells(board.metrics[row.market]?.holdout_direction?.[row.method])
       ]), ranked.map(() => true))+'</section>';
 }
 function receipts(){
