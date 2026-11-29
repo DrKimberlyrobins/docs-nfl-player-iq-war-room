@@ -90,6 +90,7 @@ function topProps(games, saved) {
     }
   }
   return entries.flatMap(row => {
+    if (row.market === 'targets') return [];
     const metric = board.metrics[row.market];
     const mae = metric?.holdout_mae?.[row.method];
     if (!(row.projection > 0) || !Number.isFinite(mae) || !(metric.holdout_n > 0)) return [];
@@ -101,7 +102,7 @@ function topProps(games, saved) {
 function topPropsTable(ranked) {
   if (!ranked.length) return '';
   return '<section class="card"><h2>Top '+ranked.length+' player prop projections</h2>'+
-    '<p class="muted">Across all supported markets. Lower historical holdout error relative to the projected stat ranks higher. This is a forecast ranking. Sportsbook edges and hit probabilities require verified lines and calibration. Historical rankings use the latest available validation data.</p>'+
+    '<p class="muted">Across supported markets other than Targets. Lower historical holdout error relative to the projected stat ranks higher. This is a forecast ranking. Sportsbook edges and hit probabilities require verified lines and calibration. Historical rankings use the latest available validation data.</p>'+
     table(['Rank','Player','Matchup','Prop','Projection','Holdout average error','Holdout n'],
       ranked.map((row,index) => [
         index===0?'1 · Top projection':index+1,row.player+' · '+row.team,row.matchup,labels[row.market],
